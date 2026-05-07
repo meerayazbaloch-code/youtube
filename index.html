@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Multi-Window YouTube Player</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0f0f0f;color:#e8e8e8;min-height:100vh;padding:14px;}
+h1{font-size:17px;font-weight:500;color:#fff;margin-bottom:12px;}
+h1 span{color:#ff4444;font-size:20px;}
+
+.toolbar{display:flex;gap:7px;margin-bottom:10px;flex-wrap:wrap;align-items:center;}
+.toolbar input{flex:1;min-width:200px;padding:7px 12px;border-radius:8px;border:1px solid #333;background:#1a1a1a;color:#e8e8e8;font-size:13px;outline:none;transition:border-color .2s;}
+.toolbar input:focus{border-color:#ff4444;}
+.toolbar input::placeholder{color:#555;}
+
+button{padding:7px 12px;border-radius:8px;border:1px solid #333;background:#1a1a1a;color:#e8e8e8;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;transition:background .15s,border-color .15s;}
+button:hover{background:#252525;border-color:#555;}
+button.red{background:#cc2222;border-color:#cc2222;color:#fff;}
+button.red:hover{background:#dd3333;}
+button.active{background:#383838;border-color:#666;color:#fff;}
+
+.layout-btns{display:flex;gap:4px;flex-wrap:wrap;}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:7px;margin-bottom:10px;}
+.stat{background:#1a1a1a;border:1px solid #252525;border-radius:10px;padding:10px 13px;}
+.stat-label{font-size:10px;color:#666;margin-bottom:3px;text-transform:uppercase;letter-spacing:.5px;}
+.stat-val{font-size:20px;font-weight:500;color:#fff;}
+.stat-val.sm{font-size:12px;line-height:1.5;padding-top:2px;}
+
+.grid{display:grid;gap:7px;margin-bottom:12px;}
+.cell{background:#111;border-radius:9px;overflow:hidden;aspect-ratio:16/9;position:relative;}
+.cell iframe{width:100%;height:100%;border:none;display:block;}
+
+.cell-overlay{position:absolute;bottom:0;left:0;right:0;background:linear-gradient(transparent,rgba(0,0,0,.88));padding:20px 9px 7px;display:flex;justify-content:space-between;align-items:flex-end;opacity:0;transition:opacity .2s;pointer-events:none;}
+.cell:hover .cell-overlay{opacity:1;}
+.cell-id{font-size:11px;color:#bbb;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cell-time{font-size:12px;color:#ff6666;font-weight:500;}
+
+.cell-btns{position:absolute;top:7px;right:7px;display:flex;gap:4px;opacity:0;transition:opacity .2s;}
+.cell:hover .cell-btns{opacity:1;}
+.cbtn{background:rgba(0,0,0,.85);border:1px solid #444;color:#fff;border-radius:6px;padding:3px 9px;font-size:11px;cursor:pointer;transition:background .15s;}
+.cbtn:hover{background:rgba(200,40,40,.9);border-color:#aa2222;}
+
+.cell-num{position:absolute;top:7px;left:9px;font-size:11px;color:#888;background:rgba(0,0,0,.6);padding:2px 7px;border-radius:4px;}
+
+.cell-dot{position:absolute;top:9px;left:9px;width:7px;height:7px;border-radius:50%;background:#4ade80;opacity:0;transition:opacity .3s;}
+.cell-dot.show{opacity:1;}
+
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#2d2d2d;cursor:pointer;gap:9px;transition:color .15s;border:2px dashed #1e1e1e;border-radius:9px;}
+.empty:hover{color:#ff4444;border-color:#3a1111;}
+.empty svg{width:32px;height:32px;}
+.empty span{font-size:12px;}
+
+.log-wrap{background:#1a1a1a;border:1px solid #252525;border-radius:10px;overflow:hidden;}
+.log-head{padding:9px 14px;font-size:12px;font-weight:500;border-bottom:1px solid #252525;display:flex;justify-content:space-between;align-items:center;color:#aaa;}
+.log-head button{font-size:11px;padding:3px 9px;color:#666;border-color:#2a2a2a;}
+.log-body{max-height:180px;overflow-y:auto;}
+.log-row{display:grid;grid-template-columns:1fr 80px 80px 55px;gap:7px;padding:7px 14px;font-size:11px;border-bottom:1px solid #1e1e1e;align-items:center;color:#bbb;}
+.log-row:last-child{border-bottom:none;}
+.log-row.hdr{color:#555;font-size:10px;text-transform:uppercase;letter-spacing:.4px;background:#141414;}
+.badge{display:inline-block;padding:2px 7px;border-radius:20px;font-size:10px;font-weight:500;}
+.b-play{background:#0d3320;color:#4ade80;}
+.b-remove{background:#2d1010;color:#f87171;}
+.vid-id{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+::-webkit-scrollbar{width:5px;}
+::-webkit-scrollbar-track{background:#111;}
+::-webkit-scrollbar-thumb{background:#2a2a2a;border-radius:3px;}
+</style>
+</head>
+<body>
+
+<h1><span>&#9654;</span> Multi-Window YouTube Player</h1>
+
+<div class="toolbar">
+  <input type="text" id="url-in" placeholder="Paste YouTube URL or video ID, then press Enter…"/>
+  <button class="red" onclick="addVideo()">+ Add video</button>
+  <div class="layout-btns">
+    <button id="l1" onclick="setGrid(1,'1fr')">&#9646; 1</button>
+    <button id="l2" onclick="setGrid(2,'1fr 1fr')">&#9646;&#9646; 2</button>
+    <button id="l3" onclick="setGrid(3,'1fr 1fr 1fr')">&#9646;&#9646;&#9646; 3</button>
+    <button id="l4" onclick="setGrid(4,'1fr 1fr')">&#9112; 4</button>
+    <button id="l6" class="active" onclick="setGrid(6,'1fr 1fr 1fr')">&#9112;&#9646; 6</button>
+  </div>
+  <button onclick="clearAll()">&#10005; Clear all</button>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="stat-label">Total watch time</div><div class="stat-val" id="s-total">0s</div></div>
+  <div class="stat"><div class="stat-label">Videos loaded</div><div class="stat-val" id="s-count">0</div></div>
+  <div class="stat"><div class="stat-label">Active slots</div><div class="stat-val" id="s-active">0</div></div>
+  <div class="stat"><div class="stat-label">Most watched</div><div class="stat-val sm" id="s-top">—</div></div>
+</div>
+
+<div class="grid" id="grid" style="grid-template-columns:1fr 1fr 1fr;"></div>
+
+<div class="log-wrap">
+  <div class="log-head">
+    <span>&#128221; Session log</span>
+    <button onclick="clearLog()">Clear</button>
+  </div>
+  <div class="log-body">
+    <div class="log-row hdr"><span>Video ID</span><span>Event</span><span>Watch time</span><span>Slot</span></div>
+    <div id="log-entries"></div>
+  </div>
+</div>
+
+<script>
+var cells = [];
+var watchData = {};
+var timers = {};
+var colCount = 6;
+
+function extractId(s) {
+  s = (s||'').trim();
+  var patterns = [
+    /[?&]v=([a-zA-Z0-9_-]{11})/,
+    /youtu\.be\/([a-zA-Z0-9_-]{11})/,
+    /embed\/([a-zA-Z0-9_-]{11})/,
+    /shorts\/([a-zA-Z0-9_-]{11})/
+  ];
+  for (var i=0;i<patterns.length;i++){
+    var m=s.match(patterns[i]);
+    if(m) return m[1];
+  }
+  if(/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
+  return null;
+}
+
+function fmtTime(sec){
+  sec=Math.round(sec||0);
+  if(sec<60) return sec+'s';
+  var m=Math.floor(sec/60),s=sec%60;
+  if(m<60) return m+'m '+s+'s';
+  return Math.floor(m/60)+'h '+(m%60)+'m';
+}
+
+function startTimer(id,slot){
+  if(!watchData[id]) watchData[id]={total:0,base:0};
+  watchData[id].start=Date.now();
+  if(timers[slot]) clearInterval(timers[slot]);
+  timers[slot]=setInterval(function(){
+    if(watchData[id]&&watchData[id].start){
+      watchData[id].total=(watchData[id].base||0)+(Date.now()-watchData[id].start)/1000;
+      var el=document.getElementById('time-'+slot);
+      if(el) el.textContent=fmtTime(watchData[id].total);
+      updateStats();
+    }
+  },1000);
+  var dot=document.getElementById('dot-'+slot);
+  if(dot) dot.classList.add('show');
+}
+
+function stopTimer(id,slot){
+  if(watchData[id]&&watchData[id].start){
+    watchData[id].base=(watchData[id].base||0)+(Date.now()-watchData[id].start)/1000;
+    watchData[id].total=watchData[id].base;
+    watchData[id].start=null;
+  }
+  if(timers[slot]){clearInterval(timers[slot]);delete timers[slot];}
+  var dot=document.getElementById('dot-'+slot);
+  if(dot) dot.classList.remove('show');
+}
+
+function updateStats(){
+  var total=0,topId=null,topSec=0;
+  Object.keys(watchData).forEach(function(id){
+    total+=watchData[id].total||0;
+    if((watchData[id].total||0)>topSec){topSec=watchData[id].total;topId=id;}
+  });
+  document.getElementById('s-total').textContent=fmtTime(total);
+  document.getElementById('s-count').textContent=cells.filter(Boolean).length;
+  document.getElementById('s-active').textContent=Object.keys(timers).length;
+  document.getElementById('s-top').textContent=topId?topId+' · '+fmtTime(topSec):'—';
+}
+
+function addLog(id,event,slot){
+  var entries=document.getElementById('log-entries');
+  var row=document.createElement('div');
+  row.className='log-row';
+  var bc=event==='loaded'?'b-play':'b-remove';
+  var time=watchData[id]?fmtTime(watchData[id].total):'0s';
+  row.innerHTML='<span class="vid-id" title="'+id+'">'+id+'</span>'+
+    '<span><span class="badge '+bc+'">'+event+'</span></span>'+
+    '<span>'+time+'</span><span>Slot '+(slot+1)+'</span>';
+  entries.insertBefore(row,entries.firstChild);
+}
+
+function clearLog(){document.getElementById('log-entries').innerHTML='';}
+
+function renderGrid(){
+  var grid=document.getElementById('grid');
+  var slots=colCount;
+  grid.innerHTML='';
+
+  for(var i=0;i<slots;i++){
+    (function(idx){
+      var cell=document.createElement('div');
+      cell.className='cell';
+      if(cells[idx]){
+        var vid=cells[idx];
+        if(!watchData[vid]) watchData[vid]={total:0,base:0};
+        var src='https://www.youtube.com/embed/'+vid+'?autoplay=1&rel=0&modestbranding=1';
+        cell.innerHTML=
+          '<iframe src="'+src+'" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture"></iframe>'+
+          '<div class="cell-dot" id="dot-'+idx+'"></div>'+
+          '<div class="cell-overlay">'+
+            '<span class="cell-id">'+vid+'</span>'+
+            '<span class="cell-time" id="time-'+idx+'">'+fmtTime(watchData[vid].total)+'</span>'+
+          '</div>'+
+          '<div class="cell-btns">'+
+            '<button class="cbtn" onclick="changeSlot('+idx+')">&#9998; Change</button>'+
+            '<button class="cbtn" onclick="removeSlot('+idx+')">&#10005;</button>'+
+          '</div>';
+        grid.appendChild(cell);
+        startTimer(vid,idx);
+        addLog(vid,'loaded',idx);
+      } else {
+        cell.innerHTML=
+          '<div class="empty" onclick="promptSlot('+idx+')">'+
+            '<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="18" cy="18" r="16"/><line x1="18" y1="10" x2="18" y2="26"/><line x1="10" y1="18" x2="26" y2="18"/></svg>'+
+            '<span>Add video</span>'+
+          '</div>';
+        grid.appendChild(cell);
+      }
+    })(i);
+  }
+  updateStats();
+}
+
+function setGrid(n,tpl){
+  colCount=n;
+  document.getElementById('grid').style.gridTemplateColumns=tpl;
+  ['l1','l2','l3','l4','l6'].forEach(function(id){
+    var el=document.getElementById(id);
+    if(el) el.classList.remove('active');
+  });
+  var btn=document.getElementById('l'+n);
+  if(btn) btn.classList.add('active');
+  renderGrid();
+}
+
+function addVideo(slotIdx){
+  var inp=document.getElementById('url-in');
+  var id=extractId(inp.value);
+  if(!id){
+    inp.style.borderColor='#ff4444';
+    inp.placeholder='Could not find a video ID — try again';
+    setTimeout(function(){inp.style.borderColor='';inp.placeholder='Paste YouTube URL or video ID, then press Enter…';},2000);
+    return;
+  }
+  if(slotIdx!==undefined){
+    cells[slotIdx]=id;
+  } else {
+    var placed=false;
+    for(var i=0;i<colCount;i++){
+      if(!cells[i]){cells[i]=id;placed=true;break;}
+    }
+    if(!placed){
+      cells[colCount-1]=id;
+    }
+  }
+  inp.value='';
+  renderGrid();
+}
+
+function promptSlot(i){
+  var url=prompt('Paste a YouTube URL or video ID for slot '+(i+1)+':');
+  if(!url) return;
+  var id=extractId(url);
+  if(id){cells[i]=id;renderGrid();}
+  else alert('Could not find a valid YouTube video ID.\nTry copying the URL from your browser address bar.');
+}
+
+function changeSlot(i){
+  var url=prompt('New YouTube URL or video ID:');
+  if(!url) return;
+  var id=extractId(url);
+  if(id){stopTimer(cells[i],i);cells[i]=id;renderGrid();}
+  else alert('Could not find a valid YouTube video ID.');
+}
+
+function removeSlot(i){
+  var id=cells[i];
+  if(id){stopTimer(id,i);addLog(id,'removed',i);}
+  delete cells[i];
+  renderGrid();
+}
+
+function clearAll(){
+  for(var i=0;i<cells.length;i++){if(cells[i]) stopTimer(cells[i],i);}
+  cells=[];
+  renderGrid();
+}
+
+document.getElementById('url-in').addEventListener('keydown',function(e){
+  if(e.key==='Enter') addVideo();
+});
+
+renderGrid();
+</script>
+</body>
+</html>
